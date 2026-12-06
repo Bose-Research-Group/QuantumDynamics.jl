@@ -49,20 +49,28 @@ SpectralDensities.UnderdampedBrownian
 ### Exponential Decompositions
 HEOM requires exponential decompositions of the bath response function. This information is stored in
 ```@docs
-SpectralDensities.ExponentialDecomposition
+SpectralDensities.SpectralDensityDecompositions.ExponentialDecomposition
 ```
 
-Currently, Matsubara and Pade schemes for decomposition is supported:
+Currently, Matsubara and Pade schemes for decomposing the Bose-Einstein distribution is supported:
 ```@docs
-SpectralDensities.matsubara_decomposition
-```
-
-```@docs
-SpectralDensities.pade_decomposition
+SpectralDensities.SpectralDensityDecompositions.matsubara_decomposition
 ```
 
 ```@docs
-SpectralDensities.get_pade_poles_residues
+SpectralDensities.SpectralDensityDecompositions.pade_decomposition
+```
+
+```@docs
+SpectralDensities.SpectralDensityDecompositions.get_pade_poles_residues
+```
+
+The poles of the Bose-Einstein distribution is concatenated with the spectral density poles to obtain the bath response function:
+```@docs
+SpectralDensities.SpectralDensityDecompositions.combine_decomposition
+```
+```@docs
+SpectralDensities.SpectralDensityDecompositions.decompose
 ```
 
 ## Utilities for spectral densities

@@ -25,8 +25,8 @@ get_reference(::ReferenceChoice"fixed", ρ, solvent::Solvents.Solvent) = zeros(s
 get_reference(::ReferenceChoice"ehrenfest", ρ, solvent::Solvents.Solvent) = [real(tr(ρ * Diagonal(s))) for s in solvent.s]
 get_reference(::ReferenceChoice"max_prob", ρ, solvent::Solvents.Solvent) = [s[findmax(real.(diag(ρ)))[2]] for s in solvent.s]
 function get_reference(::ReferenceChoice"dcsh", ρ, solvent::Solvents.Solvent)
-    vecd = real.(diag(ρ))
-    pos = findfirst(x -> x>1.0, vecd)
+    vecd = clamp.(real.(diag(ρ)), 0.0, 1.0)
+    pos = findfirst(x -> x≥1.0, vecd)
     if !isnothing(pos)
         getindex.(solvent.s, pos)
     else

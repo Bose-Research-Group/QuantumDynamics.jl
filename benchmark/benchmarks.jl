@@ -71,10 +71,10 @@ function tempo_TTM1()
     t, ρs = TTM.propagate(; fbU, Jw=[Jw], β, ρ0, dt, ntimes, rmax=10, path_integral_routine=TEMPO.build_augmented_propagator, extraargs=TEMPO.TEMPOArgs(; cutoff=1e-15, maxdim=1000))
 end
 
-SUITE["quapi"]["direct1"] = @benchmarkable quapi_direct1
-SUITE["quapi"]["TTM1"] = @benchmarkable quapi_TTM1
-SUITE["tempo"]["direct1"] = @benchmarkable tempo_direct1
-SUITE["tempo"]["TTM1"] = @benchmarkable tempo_TTM1
+SUITE["quapi"]["direct1"] = @benchmarkable quapi_direct1()
+SUITE["quapi"]["TTM1"] = @benchmarkable quapi_TTM1()
+SUITE["tempo"]["direct1"] = @benchmarkable tempo_direct1()
+SUITE["tempo"]["TTM1"] = @benchmarkable tempo_TTM1()
 
 tune!(SUITE)
 run(SUITE, verbose=true)
