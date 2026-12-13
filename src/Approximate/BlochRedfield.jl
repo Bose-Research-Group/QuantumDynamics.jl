@@ -10,24 +10,25 @@ Calculates the Bloch-Redfield R tensor given the eigenvalues, `eigvals`, and eig
 """
 function get_Rtensor(eigvals, eigvecs, Jw::AbstractVector{SpectralDensities.SpectralDensity}, svec::AbstractVector{Matrix{ComplexF64}}, β::Real)
     sdim = size(eigvecs, 1)
-    R = zeros(sdim, sdim, sdim, sdim)
+    R = zeros(ComplexF64, sdim, sdim, sdim, sdim)
     ω = eigvals .- eigvals'
     Γ = zeros(ComplexF64, sdim, sdim, sdim, sdim)
     @inbounds begin
         for (A, J) in zip(svec, Jw)
             A_eig = eigvecs' * A * eigvecs
+            Λω = [SpectralDensities.one_sided_spectrum(J, ω[d, c], β) for d in 1:sdim, c in 1:sdim]
             for a in axes(Γ, 1), b in axes(Γ, 2), c in axes(Γ, 3), d in axes(Γ, 4)
-                Γ[a, b, c, d] += A_eig[a, b] * A_eig[c, d] * SpectralDensities.eval_spectrum(J, ω[d, c], β)
+                Γ[a, b, c, d] += A_eig[a, b] * A_eig[c, d] * Λω[d, c]
             end
         end
         for a = 1:sdim, b = 1:sdim, c = 1:sdim, d = 1:sdim
-            R[a,b,c,d] -= Γ[c,b,a,d] + conj(Γ[d,a,c,b])
+            R[a,b,c,d] += Γ[d,b,a,c] + conj(Γ[c,a,b,d])
             for e = 1:sdim
                 if b==d
-                    R[a,b,c,d] += Γ[a,e,c,e]
+                    R[a,b,c,d] -= Γ[a,e,e,c]
                 end
                 if a==c
-                    R[a,b,c,d] += conj(Γ[b,e,d,e])
+                    R[a,b,c,d] -= conj(Γ[b,e,e,d])
                 end
             end
         end
@@ -35,19 +36,22 @@ function get_Rtensor(eigvals, eigvecs, Jw::AbstractVector{SpectralDensities.Spec
     R
 end
 
+# I have put in an electric field in a silly way. Only use this for small intensity fields and slowly varying fields vis-a-vis bath
+# At every point of time, one should ideally diagonalize H + V(t) and obtain R in this instantaneous eigenbasis. --- To be done later on.
 struct Params
     H::AbstractMatrix{ComplexF64}
     R
     eigvals::AbstractVector{Float64}
     EF::Union{Nothing,Vector{Utilities.ExternalField}}
+    EFops :: Vector{Matrix{ComplexF64}}
 end
 
 function func_BRME(ρ, params, t)
     sdim = size(ρ, 1)
     H = deepcopy(params.H)
     if !isnothing(params.EF)
-        for ef in params.EF
-            H .+= ef.V(t) * ef.coupling_op
+        for (ef, op) in zip(params.EF, params.EFops)
+            H .+= ef.V(t) * op
         end
     end
     dρ = -1im * Utilities.nh_commutator(H, ρ)
@@ -76,7 +80,8 @@ function propagate(; Hamiltonian::AbstractMatrix{ComplexF64}, Jw::AbstractVector
     eigvals = real.(eigvals)
     R = get_Rtensor(eigvals, eigvecs, Jw, sys_ops, β)
     H_diag = diagm(eigvals)
-    params = Params(H_diag, R, eigvals, external_fields)
+    EFops = isnothing(external_fields) ? Matrix{ComplexF64}[] : [Matrix{ComplexF64}(eigvecs' * ef.coupling_op * eigvecs) for ef in external_fields]
+    params = Params(H_diag, R, eigvals, external_fields, EFops)
     ρinit = eigvecs' * ρ0 * eigvecs
     tspan = (0.0, ntimes * dt)
     prob = ODEProblem(func_BRME, ρinit, tspan, params)

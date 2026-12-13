@@ -63,7 +63,29 @@ Abstract base type for all model analytical spectral densities. An analytical sp
 """
 abstract type AnalyticalSpectralDensity <: ContinuousSpectralDensity end
 (sd::AnalyticalSpectralDensity)(ω::Number) = evaluate(sd, ω)
-eval_spectrum(sd::AnalyticalSpectralDensity, ω::Real, β::Real) = ω == 0.0 ? eval_spectrum_at_zero(sd) : 2.0 * sd(ω) / (1 - exp(-β * ω))
+correlation_spectrum(sd::AnalyticalSpectralDensity, ω::Real, β::Real) = if abs(β*ω) < 1e-10
+    correlation_spectrum_at_zero(sd, β)
+else
+    if sd.classical
+        2.0 * sd(ω) / (β * ω)
+    else
+        2.0 * sd(ω) / (- expm1(-β * ω))
+    end
+end
+
+"""
+    one_sided_spectrum(sd, ω, β)
+`Λ(ω) = ∫₀^∞ dt e^{iωt} C(t) = ½γ(ω) + iS(ω)`, with
+`S(ω) = (1/2π) P∫ γ(ω')/(ω-ω') dω' = (1/2π) ∫₀^∞ dx [γ(ω-x) - γ(ω+x)]/x`.
+"""
+function one_sided_spectrum(sd::AnalyticalSpectralDensity, ω::Real, β::Real)
+    s = 0.0
+    h = characteristic_scale(sd) / 200
+    for x in (h/2):h:sd.ωmax
+        s += (correlation_spectrum(sd, ω - x, β) - correlation_spectrum(sd, ω + x, β)) / x
+    end
+    0.5 * correlation_spectrum(sd, ω, β) + 1im * s * h / (2π)
+end
 
 """
     ExponentialCutoff <: AnalyticalSpectralDensity
@@ -92,8 +114,14 @@ struct ExponentialCutoff <: AnalyticalSpectralDensity
     classical::Bool
 end
 ExponentialCutoff(; ξ::Float64, ωc::Float64, n=1.0, Δs=2.0, ωmax=30 * ωc, classical=false, npoints=10000) = ExponentialCutoff(ξ, ωc, Δs, n, ωmax, npoints, classical)
-evaluate(sd::ExponentialCutoff, ω::Number) = 2π / sd.Δs^2 * sd.ξ * ω^sd.n * sd.ωc^(1 - sd.n) * exp(-ω / sd.ωc)
-eval_spectrum_at_zero(sd::ExponentialCutoff) = sd.n == 1 ? 2.0 * 2π / sd.Δs^2 * sd.ξ : 0
+evaluate(sd::ExponentialCutoff, ω::Number) = 2π / sd.Δs^2 * sd.ξ * sign(ω) * abs(ω)^sd.n * sd.ωc^(1 - sd.n) * exp(-abs(ω) / sd.ωc)
+correlation_spectrum_at_zero(sd::ExponentialCutoff, β::Real) = if sd.n == 1
+    4π / (sd.Δs^2 * β) * sd.ξ
+elseif sd.n > 1
+    0.0
+else
+    Inf
+end
 
 """
     DrudeLorentz <: AnalyticalSpectralDensity
@@ -121,8 +149,8 @@ struct DrudeLorentz <: AnalyticalSpectralDensity
 end
 DrudeLorentz(; λ::T, γ::T, Δs=2.0, ωmax=1000 * γ, classical=false, npoints=10000) where {T<:AbstractFloat} = DrudeLorentz(λ, γ, Δs, ωmax, npoints, classical)
 evaluate(sd::DrudeLorentz, ω::Number) = 2 * sd.λ / sd.Δs^2 * ω * sd.γ / (ω^2 + sd.γ^2)
-eval_spectrum_at_zero(sd::DrudeLorentz) = 2 * 2 * sd.λ / sd.Δs^2 * sd.γ
-Δk_target(sd::SpectralDensities.DrudeLorentz, β) = 2 * sd.λ / (sd.Δs^2 * sd.γ * β)
+correlation_spectrum_at_zero(sd::DrudeLorentz, β::Real) = 4 * sd.λ / (sd.Δs^2 * sd.γ * β)
+Δk_target(sd::SpectralDensities.DrudeLorentz, β::Real) = 2 * sd.λ / (sd.Δs^2 * sd.γ * β)
 
 """
     UnderdampedBrownian <: AnalyticalSpectralDensity
@@ -152,8 +180,8 @@ struct UnderdampedBrownian <: AnalyticalSpectralDensity
 end
 UnderdampedBrownian(; λ::T, ω0::T, γ::T, Δs=2.0, ωmax=1000 * max(γ, ω0), classical=false, npoints=10000) where {T<:AbstractFloat} = UnderdampedBrownian(λ, ω0, γ, Δs, ωmax, npoints, classical)
 evaluate(sd::UnderdampedBrownian, ω::Real) = 2 * sd.λ / sd.Δs^2 * sign(ω) * abs(ω) * sd.γ * sd.ω0^2 / ((ω^2 - sd.ω0^2)^2 + sd.γ^2 * ω^2)
-eval_spectrum_at_zero(sd::UnderdampedBrownian) = 4 * sd.λ * sd.γ / (sd.Δs^2 * sd.ω0^2)
-Δk_target(sd::SpectralDensities.UnderdampedBrownian, β) = 2 * sd.λ * sd.γ / (sd.Δs^2 * sd.ω0^2 * β)
+correlation_spectrum_at_zero(sd::UnderdampedBrownian, β::Real) = 4 * sd.λ * sd.γ / (sd.Δs^2 * sd.ω0^2 * β)
+Δk_target(sd::SpectralDensities.UnderdampedBrownian, β::Real) = 2 * sd.λ * sd.γ / (sd.Δs^2 * sd.ω0^2 * β)
 
 characteristic_scale(sd::SpectralDensities.ExponentialCutoff)     = sd.ωc
 characteristic_scale(sd::SpectralDensities.DrudeLorentz)          = sd.γ
@@ -253,10 +281,10 @@ mode_specific_reorganization_energy(sd::DiscreteOscillators) = sd.jw ./ sd.ω ./
 
 function polaron_shielding(sd::AnalyticalSpectralDensity, β::Real)
     ω, jw = tabulate(sd, false)
-    jw ./= ω.^2 .* tanh(ω * β / 2)
+    jw ./= ω.^2 .* tanh.(ω * β / 2)
     Utilities.trapezoid(ω, jw) / π * sd.Δs^2
 end
-polaron_shielding(sd::DiscreteOscillators, β::Real) = Utilities.trapezoid(sd.ω, sd.jw ./ sd.ω^2 .* coth(ω*β/2); discrete=true) / π
+polaron_shielding(sd::DiscreteOscillators, β::Real) = Utilities.trapezoid(sd.ω, sd.jw ./ sd.ω.^2 .* coth.(sd.ω*β/2); discrete=true) / π
 
 @doc raw"""
     discretize(sd::ContinuousSpectralDensity, num_osc::Int)
