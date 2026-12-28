@@ -85,7 +85,7 @@ function propagate(; Hamiltonian::AbstractMatrix{ComplexF64}, Jw::AbstractVector
     ρinit = eigvecs' * ρ0 * eigvecs
     tspan = (0.0, ntimes * dt)
     prob = ODEProblem(func_BRME, ρinit, tspan, params)
-    sol = solve(prob, extraargs.solver, reltol=extraargs.reltol, abstol=extraargs.abstol, saveat=dt)
+    sol = solve(prob, extraargs.solver, reltol=extraargs.reltol, abstol=extraargs.abstol, saveat=collect(0:ntimes) .* dt)
     sdim = size(ρ0, 1)
     ρs = zeros(ComplexF64, length(sol.t), sdim, sdim)
     for j = 1:length(sol.t)
@@ -133,7 +133,7 @@ function propagate_secular(; Hamiltonian::AbstractMatrix{ComplexF64}, Jw::Abstra
     ρinit = eigvecs' * ρ0 * eigvecs
     tspan = (0.0, ntimes * dt)
     prob = ODEProblem((ρ, p, t) -> func_BRME_secular(ρ, p, t, secular_tol), ρinit, tspan, params)
-    sol = solve(prob, extraargs.solver, reltol=extraargs.reltol, abstol=extraargs.abstol, saveat=dt)
+    sol = solve(prob, extraargs.solver, reltol=extraargs.reltol, abstol=extraargs.abstol, saveat=collect(0:ntimes) .* dt)
     sdim = size(ρ0, 1)
     ρs = zeros(ComplexF64, length(sol.t), sdim, sdim)
     for j = 1:length(sol.t)
