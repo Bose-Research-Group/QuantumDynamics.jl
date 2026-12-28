@@ -44,57 +44,11 @@ struct Params
     eigvals::AbstractVector{Float64}
     EF::Union{Nothing,Vector{Utilities.ExternalField}}
     EFops :: Vector{Matrix{ComplexF64}}
+    secular::Bool
+    secular_tol::Float64
 end
 
 function func_BRME(ρ, params, t)
-    sdim = size(ρ, 1)
-    H = deepcopy(params.H)
-    if !isnothing(params.EF)
-        for (ef, op) in zip(params.EF, params.EFops)
-            H .+= ef.V(t) * op
-        end
-    end
-    dρ = -1im * Utilities.nh_commutator(H, ρ)
-    for a = 1:sdim
-        for b = 1:sdim
-            for c = 1:sdim
-                for d = 1:sdim
-                    @inbounds dρ[a, b] += params.R[a, b, c, d] * ρ[c, d]
-                end
-            end
-        end
-    end
-    return dρ
-end
-
-"""
-    propagate(; Hamiltonian::AbstractMatrix{ComplexF64}, Jw::AbstractVector{T}, β::Real, ρ0::AbstractMatrix{ComplexF64}, dt::Real, ntimes::Int, sys_ops::Vector{Matrix{ComplexF64}}, extraargs::Utilities.DiffEqArgs=Utilities.DiffEqArgs()) where {T<:SpectralDensities.AnalyticalSpectralDensity}
-Given a system Hamiltonian, the spectral densities describing the solvent, `Jw`, and an inverse temperature, this uses Bloch-Redfield Master Equations to propagate the input initial reduced density matrix, ρ0, with a time-step of `dt` for `ntimes` time steps. The ith bath, described by `Jw[i]`, interacts with the system through the operator with the values of `svec[j]`. The default solver used here is Tsit5 with a relative and absolute error cutoffs of 1e-10.
-"""
-function propagate(; Hamiltonian::AbstractMatrix{ComplexF64}, Jw::AbstractVector{SpectralDensities.SpectralDensity}, β::Real, ρ0::AbstractMatrix{ComplexF64}, dt::Real, ntimes::Int, sys_ops::Vector{Matrix{ComplexF64}}, external_fields::Union{Nothing,Vector{Utilities.ExternalField}}=nothing, extraargs::Utilities.DiffEqArgs=Utilities.DiffEqArgs())
-    @assert ishermitian(Hamiltonian)
-    for j in Jw
-        @assert j isa SpectralDensities.AnalyticalSpectralDensity "Spectral density needs to be an AnalyticalSpectralDensity."
-    end
-    eigvals, eigvecs = eigen(Hamiltonian)
-    eigvals = real.(eigvals)
-    R = get_Rtensor(eigvals, eigvecs, Jw, sys_ops, β)
-    H_diag = diagm(eigvals)
-    EFops = isnothing(external_fields) ? Matrix{ComplexF64}[] : [Matrix{ComplexF64}(eigvecs' * ef.coupling_op * eigvecs) for ef in external_fields]
-    params = Params(H_diag, R, eigvals, external_fields, EFops)
-    ρinit = eigvecs' * ρ0 * eigvecs
-    tspan = (0.0, ntimes * dt)
-    prob = ODEProblem(func_BRME, ρinit, tspan, params)
-    sol = solve(prob, extraargs.solver, reltol=extraargs.reltol, abstol=extraargs.abstol, saveat=collect(0:ntimes) .* dt)
-    sdim = size(ρ0, 1)
-    ρs = zeros(ComplexF64, length(sol.t), sdim, sdim)
-    for j = 1:length(sol.t)
-        @inbounds ρs[j, :, :] .= eigvecs * sol.u[j] * eigvecs'
-    end
-    sol.t, ρs
-end
-
-function func_BRME_secular(ρ, params, t, secular_tol::Real=1e-10)
     sdim = size(ρ, 1)
     H = deepcopy(params.H)
     if !isnothing(params.EF)
@@ -108,9 +62,13 @@ function func_BRME_secular(ρ, params, t, secular_tol::Real=1e-10)
         for b = 1:sdim
             for c = 1:sdim
                 for d = 1:sdim
-                    if abs(ω[a,b] - ω[c,d]) <= secular_tol
-                        @inbounds dρ[a,b] += params.R[a,b,c,d] * ρ[c,d]
-                    end
+			if params.secular
+				if abs(ω[a,b] - ω[c,d]) <= params.secular_tol
+                    			@inbounds dρ[a, b] += params.R[a, b, c, d] * ρ[c, d]
+				end
+			else
+				@inbounds dρ[a, b] += params.R[a, b, c, d] * ρ[c, d]
+			end
                 end
             end
         end
@@ -118,8 +76,12 @@ function func_BRME_secular(ρ, params, t, secular_tol::Real=1e-10)
     return dρ
 end
 
-function propagate_secular(; Hamiltonian::AbstractMatrix{ComplexF64}, Jw::AbstractVector{SpectralDensities.SpectralDensity}, β::Real, ρ0::AbstractMatrix{ComplexF64}, dt::Real, ntimes::Int, sys_ops::Vector{Matrix{ComplexF64}}, external_fields::Union{Nothing,Vector{Utilities.ExternalField}}=nothing, secular_tol::Real=1e-10, extraargs::Utilities.DiffEqArgs=Utilities.DiffEqArgs())
-    @assert secular_tol >= 0
+"""
+    propagate(; Hamiltonian::AbstractMatrix{ComplexF64}, Jw::AbstractVector{T}, β::Real, ρ0::AbstractMatrix{ComplexF64}, dt::Real, ntimes::Int, sys_ops::Vector{Matrix{ComplexF64}}, secular::Bool, secular_tol::Float64, extraargs::Utilities.DiffEqArgs=Utilities.DiffEqArgs()) where {T<:SpectralDensities.AnalyticalSpectralDensity}
+Given a system Hamiltonian, the spectral densities describing the solvent, `Jw`, and an inverse temperature, this uses Bloch-Redfield Master Equations to propagate the input initial reduced density matrix, ρ0, with a time-step of `dt` for `ntimes` time steps. The ith bath, described by `Jw[i]`, interacts with the system through the operator with the values of `svec[j]`. Wheter to use the secular approximation is specified by 'secular' with the corresponding tolerance 'secular_tol'. The default solver used here is Tsit5 with a relative and absolute error cutoffs of 1e-10.
+"""
+function propagate(; Hamiltonian::AbstractMatrix{ComplexF64}, Jw::AbstractVector{SpectralDensities.SpectralDensity}, β::Real, ρ0::AbstractMatrix{ComplexF64}, dt::Real, ntimes::Int, sys_ops::Vector{Matrix{ComplexF64}}, external_fields::Union{Nothing,Vector{Utilities.ExternalField}}=nothing, secular::Bool, secular_tol::Real=1e-10, extraargs::Utilities.DiffEqArgs=Utilities.DiffEqArgs())
+	@assert secular_tol >= 0
     @assert ishermitian(Hamiltonian)
     for j in Jw
         @assert j isa SpectralDensities.AnalyticalSpectralDensity "Spectral density needs to be an AnalyticalSpectralDensity."
@@ -129,10 +91,10 @@ function propagate_secular(; Hamiltonian::AbstractMatrix{ComplexF64}, Jw::Abstra
     R = get_Rtensor(eigvals, eigvecs, Jw, sys_ops, β)
     H_diag = diagm(eigvals)
     EFops = isnothing(external_fields) ? Matrix{ComplexF64}[] : [Matrix{ComplexF64}(eigvecs' * ef.coupling_op * eigvecs) for ef in external_fields]
-    params = Params(H_diag, R, eigvals, external_fields, EFops)
+    params = Params(H_diag, R, eigvals, external_fields, EFops, secular, Float64(secular_tol))
     ρinit = eigvecs' * ρ0 * eigvecs
     tspan = (0.0, ntimes * dt)
-    prob = ODEProblem((ρ, p, t) -> func_BRME_secular(ρ, p, t, secular_tol), ρinit, tspan, params)
+    prob = ODEProblem(func_BRME, ρinit, tspan, params)
     sol = solve(prob, extraargs.solver, reltol=extraargs.reltol, abstol=extraargs.abstol, saveat=collect(0:ntimes) .* dt)
     sdim = size(ρ0, 1)
     ρs = zeros(ComplexF64, length(sol.t), sdim, sdim)
