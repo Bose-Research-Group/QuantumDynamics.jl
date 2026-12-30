@@ -93,9 +93,10 @@ function get_Λs(ω::AbstractVector{Float64}, U::AbstractMatrix,
                Jw::AbstractVector{<:SpectralDensities.SpectralDensity},
                svec::AbstractVector{Matrix{ComplexF64}}, β::Real)
     sdim = length(ω)
-    Λ = fill(zeros(ComplexF64, sdim,sdim), length(svec))
+    Λ = Vector{Matrix{ComplexF64}}(undef, length(svec))
     for (n, (s, J)) in enumerate(zip(svec, Jw))
         s′ = U' * s * U
+        Λ[n] = zeros(ComplexF64, sdim,sdim)
         for a = 1:sdim, b = 1:sdim
             Λ[n][a,b] = s′[a,b] * SpectralDensities.one_sided_spectrum(J, ω[b] - ω[a], β)
         end
@@ -118,13 +119,15 @@ function liouville_BRME(ρ0::AbstractMatrix{ComplexF64}, H::AbstractMatrix{Float
     expℒdt = exp(ℒ * dt)
 
     ρ = zeros(ComplexF64, ntimes+1,sdim,sdim)
+    tmp = zeros(ComplexF64, sdim,sdim)
     ρ[1,:,:] .= U * ρ0 * U'
     ρᵥ0 = Utilities.density_matrix_to_vector(ρ0)
     ρᵥ1 = similar(ρᵥ0)
     for t in 1:ntimes
         mul!(ρᵥ1, expℒdt, ρᵥ0)
         transpose(@view ρ[t+1,:,:])[:] .= ρᵥ1[:]
-        ρ[t+1,:,:] = U * ρ[t+1,:,:] * U'
+        mul!(tmp, U, ρ[t+1,:,:])
+        mul!(@view(ρ[t+1,:,:]), tmp, U')
         ρᵥ0 .= ρᵥ1
     end
     ρ
