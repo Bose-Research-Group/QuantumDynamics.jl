@@ -148,6 +148,7 @@ function propagate(; Hamiltonian::AbstractMatrix{ComplexF64}, Jw::AbstractVector
         Λs = get_Λs(eigvals, eigvecs, Jw, sys_ops, β)
         0:dt:dt*ntimes, liouville_BRME(ρinit, H_diag, eigvecs, Λs, sys_ops, dt, ntimes)
     else
+        R = get_Rtensor(eigvals, eigvecs, Jw, sys_ops, β)
         EFops = isnothing(external_fields) ? Matrix{ComplexF64}[] : [Matrix{ComplexF64}(eigvecs' * ef.coupling_op * eigvecs) for ef in external_fields]
         params = Params(H_diag, R, eigvals, external_fields, EFops, secular, Float64(secular_tol))
         tspan = (0.0, ntimes * dt)
